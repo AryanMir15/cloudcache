@@ -150,12 +150,21 @@ import kotlinx.coroutines.launch
 import java.io.Serializable
 import java.util.Calendar
 
+/** Persisted identity of the last-played link per show, so reopening an
+ * episode shortly after resumes the SAME source instead of a fresh pick. */
+data class LastPlayedLink(val identity: String?, val time: Long)
+
 @OptIn(UnstableApi::class)
 class GeneratorPlayer : FullScreenPlayer() {
     companion object {
         const val NOTIFICATION_ID = 2326
         const val CHANNEL_ID = 7340
         const val STOP_ACTION = "stopcs3"
+        const val DATASTORE_LAST_PLAYED_LINK = "last_played_link"
+        /** Reopen within this window prefers the previously-played source. */
+        const val LAST_PLAYED_LINK_WARM_MS = 30L * 60 * 1000
+        /** Priority grace window: swap to a better link only within this time. */
+        const val PRIORITY_GRACE_MS = 5_000L
 
         private var lastUsedGenerator: IGenerator? = null
         fun newInstance(generator: IGenerator, syncData: HashMap<String, String>? = null): Bundle {
@@ -194,12 +203,16 @@ class GeneratorPlayer : FullScreenPlayer() {
     // next episode can try to use the same source before falling back to the default behavior
     private var preferredLinkIdentity: String? = null
 
+    /** When the current episode started loading — used for the priority grace window. */
+    private var episodeLoadStartedAt = 0L
+
     private var preferredAutoSelectSubtitles: String? = null // null means do nothing, "" means none
     private var preferredSubtitleVariant: String? = null    // nameSuffix of the selected variant (e.g., "1", "2")
 
     private var binding: FragmentPlayerBinding? = null
     private var allMeta: List<ResultEpisode>? = null
     private fun startLoading() {
+        episodeLoadStartedAt = System.currentTimeMillis()
         player.release()
         currentSelectedSubtitles = null
         isActive = false
@@ -543,6 +556,16 @@ class GeneratorPlayer : FullScreenPlayer() {
         preferredLinkIdentity = link.first?.name?.takeIf { it.isNotBlank() }
             ?: link.first?.url?.takeIf { it.isNotBlank() }
             ?: link.second?.uri?.toString()
+        // Persist per show so reopening an episode shortly after resumes the
+        // SAME source (resume-with-same-link QoL).
+        if (!sameEpisode) {
+            viewModel.getId()?.let { showId ->
+                setKey(
+                    DATASTORE_LAST_PLAYED_LINK, showId.toString(),
+                    LastPlayedLink(preferredLinkIdentity, System.currentTimeMillis())
+                )
+            }
+        }
         currentMeta = viewModel.getMeta()
         nextMeta = viewModel.getNextMeta()
 
@@ -1628,7 +1651,15 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         // Try to reuse the same source as the last played link when advancing to the next
         // episode. If a matching link isn't found, fall back to the default best-link behavior.
-        val preferred = preferredLinkIdentity
+        val preferred = preferredLinkIdentity ?: run {
+            // Reopening an episode shortly after leaving: resume the same source
+            val saved: LastPlayedLink? = viewModel.getId()?.let { showId ->
+                getKey(
+                    DATASTORE_LAST_PLAYED_LINK, showId.toString()
+                )
+            }
+            saved?.takeIf { System.currentTimeMillis() - it.time <= LAST_PLAYED_LINK_WARM_MS }?.identity
+        }
         val chosen = if (preferred != null) {
             // Extractor names are consistent across episodes (e.g. "vaPlayer", "MovieBox [English]"),
             // so match on the name first, then fall back to URL matching.
@@ -2581,6 +2612,20 @@ class GeneratorPlayer : FullScreenPlayer() {
                     }
                 ) {
                     startPlayer()
+                }
+                // Priority grace window: within the first seconds of an episode,
+                // if a HIGHER-priority source shows up, swap to it (usually
+                // invisible while still buffering). After the window, never swap.
+                val loaded = currentSelectedLink?.first ?: return@safe
+                if (System.currentTimeMillis() - episodeLoadStartedAt < PRIORITY_GRACE_MS) {
+                    val loadedPriority = getLinkPriority(currentQualityProfile, loaded)
+                    val better = currentLinks
+                        .filter { getLinkPriority(currentQualityProfile, it.first) > loadedPriority }
+                        .maxByOrNull { getLinkPriority(currentQualityProfile, it.first) }
+                    if (better != null) {
+                        Log.i(TAG, "Grace swap → higher priority link: ${better.first?.name}")
+                        loadLink(better, true)
+                    }
                 }
             }
 
