@@ -1791,6 +1791,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             type = loadResponse?.type,
             posterUrl = loadResponse?.posterUrl
         )
+        // Re-sort the library's "Last Watched" order live while playing
+        com.lagradost.cloudstream3.ui.library.LibraryViewModel.lastWatchedChangedEvent.invoke()
 
         var isOpVisible = false
         when (val meta = currentMeta) {
@@ -2207,9 +2209,11 @@ class GeneratorPlayer : FullScreenPlayer() {
         fun currentCanvas() = settingsManager.getBoolean(ctx.getString(R.string.anime4k_canvas_aware_key), false)
 
         fun apply(mode: Int, sharpen: Int, canvas: Boolean) {
+            // Turning the shader OFF also resets sharpening to neutral
+            val effectiveSharpen = if (mode == 0) 100 else sharpen
             settingsManager.edit {
                 putInt(ctx.getString(R.string.anime4k_shader_key), mode)
-                putInt(ctx.getString(R.string.anime4k_sharpen_key), sharpen)
+                putInt(ctx.getString(R.string.anime4k_sharpen_key), effectiveSharpen)
                 putBoolean(ctx.getString(R.string.anime4k_canvas_aware_key), canvas)
             }
             (player as? CS3IPlayer)?.refreshShaderEffects(ctx)

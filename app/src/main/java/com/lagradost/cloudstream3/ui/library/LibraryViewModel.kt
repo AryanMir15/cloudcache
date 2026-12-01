@@ -15,6 +15,7 @@ import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
+import com.lagradost.cloudstream3.utils.EmptyEvent
 
 enum class ListSorting(@StringRes val stringRes: Int) {
     Query(R.string.none),
@@ -35,6 +36,19 @@ enum class ListSorting(@StringRes val stringRes: Int) {
 const val LAST_SYNC_API_KEY = "last_sync_api"
 
 class LibraryViewModel : ViewModel() {
+
+    /** Fired when playback updates the resume/last-watched timestamps, so the
+     * "Last Watched" sort can re-apply instantly instead of on next launch. */
+    companion object {
+        val lastWatchedChangedEvent = EmptyEvent()
+    }
+
+    init {
+        lastWatchedChangedEvent += Runnable {
+            val method = currentSortingMethod ?: return@Runnable
+            if (method == ListSorting.LastWatched) sort(method)
+        }
+    }
     fun switchPage(page: Int) {
         _currentPage.postValue(page)
     }
