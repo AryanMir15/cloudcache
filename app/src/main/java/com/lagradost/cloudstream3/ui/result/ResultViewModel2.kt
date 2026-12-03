@@ -3148,23 +3148,28 @@ class ResultViewModel2 : ViewModel() {
                         _recommendations.postValue(recs)
                         android.util.Log.d("CacheFlow", "fetchRecommendationsIfNeeded - Loaded ${recs.size} recommendations")
                         
-                        // Cache the recommendations for future use
-                        currentId?.let { id ->
-                            val cachedHeader = getKey<DownloadObjects.DownloadHeaderCached>(DOWNLOAD_HEADER_CACHE, id.toString())
+                        // Cache the recommendations for future use — update the header under
+                        // EVERY key the cache-load paths use (parent id AND url),
+                        // otherwise a key mismatch leaves the panel empty on
+                        // cache-first loads.
+                        val recsToCache = response.recommendations?.map { rec ->
+                            DownloadObjects.CachedSearchResponse(
+                                name = rec.name,
+                                url = rec.url,
+                                apiName = rec.apiName,
+                                posterUrl = rec.posterUrl,
+                                type = rec.type ?: TvType.Movie
+                            )
+                        }
+                        val cacheKeys = buildList {
+                            currentId?.let { add(it.toString()) }
+                            currentResponse?.url?.let { add(it) }
+                        }.distinct()
+                        for (key in cacheKeys) {
+                            val cachedHeader = getKey<DownloadObjects.DownloadHeaderCached>(DOWNLOAD_HEADER_CACHE, key)
                             if (cachedHeader != null) {
-                                val updatedHeader = cachedHeader.copy(
-                                    recommendations = response.recommendations?.map { rec ->
-                                        DownloadObjects.CachedSearchResponse(
-                                            name = rec.name,
-                                            url = rec.url,
-                                            apiName = rec.apiName,
-                                            posterUrl = rec.posterUrl,
-                                            type = rec.type ?: TvType.Movie
-                                        )
-                                    }
-                                )
-                                setKey(DOWNLOAD_HEADER_CACHE, id.toString(), updatedHeader)
-                                android.util.Log.d("CacheFlow", "fetchRecommendationsIfNeeded - Cached recommendations")
+                                setKey(DOWNLOAD_HEADER_CACHE, key, cachedHeader.copy(recommendations = recsToCache))
+                                android.util.Log.d("CacheFlow", "fetchRecommendationsIfNeeded - Cached recommendations under key: $key")
                             }
                         }
                     }
