@@ -163,8 +163,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         const val DATASTORE_LAST_PLAYED_LINK = "last_played_link"
         /** Reopen within this window prefers the previously-played source. */
         const val LAST_PLAYED_LINK_WARM_MS = 30L * 60 * 1000
-        /** Priority grace window: swap to a better link only within this time. */
-        const val PRIORITY_GRACE_MS = 5_000L
 
         private var lastUsedGenerator: IGenerator? = null
         fun newInstance(generator: IGenerator, syncData: HashMap<String, String>? = null): Bundle {
@@ -203,7 +201,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     // next episode can try to use the same source before falling back to the default behavior
     private var preferredLinkIdentity: String? = null
 
-    /** When the current episode started loading — used for the priority grace window. */
+    /** When the current episode started loading. */
     private var episodeLoadStartedAt = 0L
 
     private var preferredAutoSelectSubtitles: String? = null // null means do nothing, "" means none
@@ -2612,20 +2610,6 @@ class GeneratorPlayer : FullScreenPlayer() {
                     }
                 ) {
                     startPlayer()
-                }
-                // Priority grace window: within the first seconds of an episode,
-                // if a HIGHER-priority source shows up, swap to it (usually
-                // invisible while still buffering). After the window, never swap.
-                val loaded = currentSelectedLink?.first ?: return@safe
-                if (System.currentTimeMillis() - episodeLoadStartedAt < PRIORITY_GRACE_MS) {
-                    val loadedPriority = getLinkPriority(currentQualityProfile, loaded)
-                    val better = currentLinks
-                        .filter { getLinkPriority(currentQualityProfile, it.first) > loadedPriority }
-                        .maxByOrNull { getLinkPriority(currentQualityProfile, it.first) }
-                    if (better != null) {
-                        Log.i(TAG, "Grace swap → higher priority link: ${better.first?.name}")
-                        loadLink(better, true)
-                    }
                 }
             }
 
