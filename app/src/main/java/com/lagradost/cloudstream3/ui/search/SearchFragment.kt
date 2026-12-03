@@ -254,7 +254,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             android.util.Log.d("GENRE_FILTER_REDIRECT", "onResume: MainActivity.nextSearchQuery is not null, query: '$query'")
             android.util.Log.d("GENRE_FILTER_REDIRECT", "onResume: query length = ${query?.length}")
             android.util.Log.d("GENRE_FILTER_REDIRECT", "onResume: query isBlank = ${query?.isBlank()}")
-            if (query?.isNotBlank() == true) {
+            // If the pending query is the SAME as the one already shown, don't
+            // re-trigger — that would clobber the existing provider search
+            // results when merely returning from an opened entry.
+            if (query == sq) {
+                android.util.Log.d("GENRE_FILTER_REDIRECT", "onResume: pending query matches current search, keeping results")
+                MainActivity.nextSearchQuery = null
+            } else if (query?.isNotBlank() == true) {
                 android.util.Log.d("GENRE_FILTER_REDIRECT", "onResume: setting sq and triggering search with query: '$query'")
                 // Update the class-level sq variable
                 sq = query
