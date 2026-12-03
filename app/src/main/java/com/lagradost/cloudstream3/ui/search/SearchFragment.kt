@@ -421,7 +421,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             android.util.Log.d("GENRE_FILTER_REDIRECT", "onStart: MainActivity.nextSearchQuery is not null, query: '$query'")
             android.util.Log.d("GENRE_FILTER_REDIRECT", "onStart: query length = ${query?.length}")
             android.util.Log.d("GENRE_FILTER_REDIRECT", "onStart: query isBlank = ${query?.isBlank()}")
-            if (query?.isNotBlank() == true) {
+            // Same guard as onResume: a pending query matching the current
+            // search must NOT re-fire — onStart runs before onResume, so
+            // without this the results get clobbered on return from an entry.
+            if (query == sq) {
+                android.util.Log.d("GENRE_FILTER_REDIRECT", "onStart: pending query matches current search, keeping results")
+                MainActivity.nextSearchQuery = null
+            } else if (query?.isNotBlank() == true) {
                 android.util.Log.d("GENRE_FILTER_REDIRECT", "onStart: setting sq and triggering search with query: '$query'")
                 // Update the class-level sq variable
                 sq = query
