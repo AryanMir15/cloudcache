@@ -374,7 +374,10 @@ object DownloadButtonSetup {
                     act.navigate(
                         R.id.global_to_navigation_player,
                         GeneratorPlayer.newInstance(
-                            DownloadFileGenerator(sortedEpisodes).apply { goto(finalIndex) }
+                            DownloadFileGenerator(sortedEpisodes).apply { goto(finalIndex) },
+                            // Pass the show's sync data so the tracker updates
+                            // on downloaded playback (same as the online path).
+                            HashMap(parent?.syncData ?: emptyMap())
                         )
                     )
                 }

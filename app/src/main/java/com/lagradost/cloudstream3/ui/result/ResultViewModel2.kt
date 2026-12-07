@@ -1668,14 +1668,22 @@ class ResultViewModel2 : ViewModel() {
                             val cachedPath = fileInfo.path.toString()
                             // Skip folder validation for content URIs (they're already scoped to the correct tree)
                             if (!cachedPath.startsWith("content://")) {
+                                // Derive the expected folder from the CACHED header first —
+                                // currentResponse can be null/unset at click time, which
+                                // made this validate against "Anime/Unknown" and wrongly
+                                // reject a perfectly good download.
+                                val parentHeader = click.data.parentId?.let { pid ->
+                                    getKey<DownloadObjects.DownloadHeaderCached>(DOWNLOAD_HEADER_CACHE, pid.toString())
+                                }
+                                val showType = parentHeader?.type ?: currentResponse?.type ?: TvType.Anime
+                                val showName = parentHeader?.name ?: currentResponse?.name ?: "Unknown"
                                 val expectedFolder = com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getFolder(
-                                    currentResponse?.type ?: TvType.Anime,
-                                    currentResponse?.name ?: "Unknown"
+                                    showType, showName
                                 )
                                 if (!cachedPath.contains(expectedFolder, ignoreCase = true)) {
                                     android.util.Log.d("LocalLibraryTest", "Cached file doesn't match current show! Expected: $expectedFolder, Got: $cachedPath")
-                                    // Clear stale cache
-                                    CloudStreamApp.removeKey(VideoDownloadManager.KEY_DOWNLOAD_INFO, click.data.id.toString())
+                                    // Non-destructive: keep the record so the fallback
+                                    // scan below can still find and play the file.
                                     fileInfo = null
                                     length = 0
                                 }
