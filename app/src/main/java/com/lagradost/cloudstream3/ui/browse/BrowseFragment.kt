@@ -3038,6 +3038,60 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
         android.util.Log.d("TAB_STATE_FIX", "Provider state restoration completed")
     }
 
+    private data class SmartQueryParse(
+        val genres: List<String>,
+        val tags: List<String>,
+        val remainingSearch: String?
+    )
+
+    private var cachedOfficialGenres: List<String>? = null
+
+    /**
+     * Parses comma-separated search queries like "Adventure, Comedy, Isekai" into
+     * AniList genre/tag filters. Tokens matching a known genre or tag are pulled
+     * out; unmatched tokens remain as literal search text. Returns null when the
+     * query has no commas or nothing matches (plain text search).
+     */
+    private suspend fun parseSmartQuery(raw: String?): SmartQueryParse? {
+        if (raw.isNullOrBlank() || !raw.contains(",")) return null
+        val tokens = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (tokens.size < 2) return null
+
+        val officialGenres = cachedOfficialGenres
+            ?: aniListApi.getGenreCollection()?.also { cachedOfficialGenres = it }
+            ?: emptyList()
+
+        val genreLookup = (officialGenres + AniListFilterUtils.GENRES)
+            .associateBy { it.lowercase() }
+        val tagLookup = AniListFilterUtils.TAGS.associateBy { it.lowercase() }
+
+        val genres = mutableListOf<String>()
+        val tags = mutableListOf<String>()
+        val leftovers = mutableListOf<String>()
+
+        for (token in tokens) {
+            val g = genreLookup[token.lowercase()]
+            if (g != null) {
+                genres.add(g)
+                continue
+            }
+            val t = tagLookup[token.lowercase()]
+            if (t != null) {
+                tags.add(t)
+                continue
+            }
+            leftovers.add(token)
+        }
+
+        if (genres.isEmpty() && tags.isEmpty()) return null
+        android.util.Log.d("SMART_QUERY", "parseSmartQuery: '$raw' -> genres=$genres, tags=$tags, remaining=${leftovers}")
+        return SmartQueryParse(
+            genres = genres,
+            tags = tags,
+            remainingSearch = leftovers.joinToString(" ").ifBlank { null }
+        )
+    }
+
     private fun loadAniListResults() {
         android.util.Log.d("BrowseFragment", "========== loadAniListResults called ==========")
         android.util.Log.d("BrowseFragment", "loadAniListResults: isLoadingMoreResults=$isLoadingMoreResults, currentAniListPage=$currentAniListPage, hasMoreResults=$hasMoreResults")
@@ -3086,12 +3140,19 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                 val format = AniListFilterUtils.convertFormatToApi(selectedFormat)
                 val sort = AniListFilterUtils.convertSortToApi(selectedSort)
 
-                android.util.Log.d("BrowseFragment", "loadAniListResults: Calling aniListApi.getMediaByGenre with page=$currentAniListPage, seasonYear=$seasonYear, season=$season, format=$format, sort=$sort, searchQuery=$searchQuery, isAdult=$selectedNsfw, excludedGenres=$excludedGenres, excludedTags=$excludedTags")
-                android.util.Log.d("API_ERROR_HANDLING", "API_ERROR_HANDLING: API call parameters - genres=${selectedGenres.toList()}, tags=${selectedTags.toList()}, excludedGenres=${excludedGenres.toList()}, excludedTags=${excludedTags.toList()}, page=$currentAniListPage")
+                // Smart query: "Adventure, Comedy, Isekai" in the search bar becomes
+                // genre/tag filters; unmatched tokens stay as literal search text.
+                val smartQuery = parseSmartQuery(searchQuery)
+                val effectiveGenres = (selectedGenres + (smartQuery?.genres ?: emptyList())).toList()
+                val effectiveTags = (selectedTags + (smartQuery?.tags ?: emptyList())).toList()
+                val effectiveSearch = smartQuery?.remainingSearch ?: searchQuery
+
+                android.util.Log.d("BrowseFragment", "loadAniListResults: Calling aniListApi.getMediaByGenre with page=$currentAniListPage, seasonYear=$seasonYear, season=$season, format=$format, sort=$sort, searchQuery=$effectiveSearch, isAdult=$selectedNsfw, excludedGenres=$excludedGenres, excludedTags=$excludedTags")
+                android.util.Log.d("API_ERROR_HANDLING", "API_ERROR_HANDLING: API call parameters - genres=$effectiveGenres, tags=$effectiveTags, excludedGenres=${excludedGenres.toList()}, excludedTags=${excludedTags.toList()}, page=$currentAniListPage")
 
                 val response: AniListApi.MediaByGenreResponse? = aniListApi.getMediaByGenre(
-                    selectedGenres.toList(),
-                    selectedTags.toList(),
+                    effectiveGenres,
+                    effectiveTags,
                     excludedGenres.toList(),
                     excludedTags.toList(),
                     currentAniListPage,
@@ -3099,7 +3160,7 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                     season,
                     format,
                     sort,
-                    searchQuery,
+                    effectiveSearch,
                     selectedNsfw
                 )
 
