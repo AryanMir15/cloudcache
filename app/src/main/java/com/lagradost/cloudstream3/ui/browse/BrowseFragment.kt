@@ -3136,9 +3136,11 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                 val yearText = selectedYear.takeIf { it != "All" }
                 val season = AniListFilterUtils.convertSeasonToApi(selectedSeason)
                 // AniList's seasonYear requires a season argument — a year-only
-                // filter must go through startDate_like instead.
+                // filter must use a startDate range (FuzzyDateInt YYYYMMDD) instead.
                 val seasonYear = if (season != null) yearText?.toIntOrNull() else null
-                val startDateLike = if (season == null) yearText else null
+                val startYear = yearText?.toIntOrNull()
+                val startDateGreater = if (season == null && startYear != null) startYear * 10000 else null
+                val startDateLesser = if (season == null && startYear != null) (startYear + 1) * 10000 else null
                 val format = AniListFilterUtils.convertFormatToApi(selectedFormat)
                 val sort = AniListFilterUtils.convertSortToApi(selectedSort)
 
@@ -3147,7 +3149,7 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                 val smartQuery = parseSmartQuery(searchQuery)
                 val effectiveGenres = (selectedGenres + (smartQuery?.genres ?: emptyList())).toList()
                 val effectiveTags = (selectedTags + (smartQuery?.tags ?: emptyList())).toList()
-                val effectiveSearch = smartQuery?.remainingSearch ?: searchQuery
+                val effectiveSearch = if (smartQuery != null) smartQuery.remainingSearch else searchQuery
 
                 android.util.Log.d("BrowseFragment", "loadAniListResults: Calling aniListApi.getMediaByGenre with page=$currentAniListPage, seasonYear=$seasonYear, season=$season, format=$format, sort=$sort, searchQuery=$effectiveSearch, isAdult=${if (selectedNsfw) "mixed" else "sfw-only"}, excludedGenres=$excludedGenres, excludedTags=$excludedTags")
                 android.util.Log.d("API_ERROR_HANDLING", "API_ERROR_HANDLING: API call parameters - genres=$effectiveGenres, tags=$effectiveTags, excludedGenres=${excludedGenres.toList()}, excludedTags=${excludedTags.toList()}, page=$currentAniListPage")
@@ -3166,7 +3168,8 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                     // AniList isAdult is exclusive: true = NSFW-only, false =
                     // SFW-only, null = mixed. "Show NSFW" means include alongside.
                     if (selectedNsfw) null else false,
-                    startDateLike
+                    startDateGreater,
+                    startDateLesser
                 )
 
                 android.util.Log.d("API_ERROR_HANDLING", "API_ERROR_HANDLING: API call completed, response = $response")

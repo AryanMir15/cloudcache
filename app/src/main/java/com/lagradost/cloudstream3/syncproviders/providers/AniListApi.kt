@@ -1314,7 +1314,8 @@ class AniListApi : SyncAPI() {
         sort: String? = null,
         search: String? = null,
         isAdult: Boolean? = null,
-        startDateLike: String? = null
+        startDateGreater: Int? = null,
+        startDateLesser: Int? = null
     ): MediaByGenreResponse? {
         android.util.Log.d("API_OPTIMIZATION", "API_OPTIMIZATION: getMediaByGenre called with genres=$genres, excludedGenres=$excludedGenres, tags=$tags, excludedTags=$excludedTags")
         
@@ -1360,10 +1361,10 @@ class AniListApi : SyncAPI() {
         
         // Single master query with all possible filter variables including search and exclusions
         val query = """
-            query (${'$'}page: Int, ${'$'}perPage: Int, ${'$'}search: String, ${'$'}genres: [String], ${'$'}tags: [String], ${'$'}genre_not_in: [String], ${'$'}tag_not_in: [String], ${'$'}seasonYear: Int, ${'$'}season: MediaSeason, ${'$'}format: MediaFormat, ${'$'}sort: [MediaSort], ${'$'}isAdult: Boolean, ${'$'}startDateLike: String) {
+            query (${'$'}page: Int, ${'$'}perPage: Int, ${'$'}search: String, ${'$'}genres: [String], ${'$'}tags: [String], ${'$'}genre_not_in: [String], ${'$'}tag_not_in: [String], ${'$'}seasonYear: Int, ${'$'}season: MediaSeason, ${'$'}format: MediaFormat, ${'$'}sort: [MediaSort], ${'$'}isAdult: Boolean, ${'$'}startDateGreater: FuzzyDateInt, ${'$'}startDateLesser: FuzzyDateInt) {
                 Page(page: ${'$'}page, perPage: ${'$'}perPage) {
                     pageInfo { hasNextPage }
-                    media(type: ANIME, search: ${'$'}search, genre_in: ${'$'}genres, tag_in: ${'$'}tags, genre_not_in: ${'$'}genre_not_in, tag_not_in: ${'$'}tag_not_in, seasonYear: ${'$'}seasonYear, season: ${'$'}season, format: ${'$'}format, sort: ${'$'}sort, isAdult: ${'$'}isAdult, startDate_like: ${'$'}startDateLike) {
+                    media(type: ANIME, search: ${'$'}search, genre_in: ${'$'}genres, tag_in: ${'$'}tags, genre_not_in: ${'$'}genre_not_in, tag_not_in: ${'$'}tag_not_in, seasonYear: ${'$'}seasonYear, season: ${'$'}season, format: ${'$'}format, sort: ${'$'}sort, isAdult: ${'$'}isAdult, startDate_greater: ${'$'}startDateGreater, startDate_lesser: ${'$'}startDateLesser) {
                         id
                         title { romaji english }
                         coverImage { large }
@@ -1387,7 +1388,8 @@ class AniListApi : SyncAPI() {
         if (format != null) variables["format"] = format
         if (sort != null) variables["sort"] = listOf(sort)
         if (isAdult != null) variables["isAdult"] = isAdult
-        if (startDateLike != null) variables["startDateLike"] = startDateLike
+        if (startDateGreater != null) variables["startDateGreater"] = startDateGreater
+        if (startDateLesser != null) variables["startDateLesser"] = startDateLesser
         
         android.util.Log.d("GenreFilter", "AniListApi.getMediaByGenre: variables=$variables")
         android.util.Log.d("GenreFilter", "AniListApi.getMediaByGenre: variablesJson=${variables.toJson()}")
