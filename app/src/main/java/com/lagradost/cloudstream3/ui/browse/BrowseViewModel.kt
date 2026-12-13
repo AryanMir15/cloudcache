@@ -50,8 +50,9 @@ data class BrowseFilterState(
      * Resets on: provider change, TMDB format change, or significant filter change.
      */
     fun shouldResetPaging(other: BrowseFilterState): Boolean {
-        return provider != other.provider ||
-               (provider == FilterProvider.TMDB && tmdbFormat != other.tmdbFormat)
+        // Any filter change invalidates the current page — otherwise a paginated
+        // reload appends filtered page-N results under the old unfiltered list.
+        return this != other
     }
 }
 

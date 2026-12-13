@@ -1736,12 +1736,10 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                 android.util.Log.d("STATE_SYNC_DEBUG", "STATE_SYNC_DEBUG: After ViewModel update - ViewModel filters=${viewModel.uiState.value?.filters}")
                 android.util.Log.d("STATE_SYNC_FIX", "========== Filter state sync completed ==========")
 
-                // Reset page to 1 when provider or filters change
-                if (viewModel.uiState.value?.filters?.shouldResetPaging(filterState) == true) {
-                    android.util.Log.d("STATE_SYNC_DEBUG", "Provider or format changed - resetting page to 1")
-                    currentAniListPage = 1
-                    viewModel.resetPage()
-                }
+                // Reset page to 1 whenever filters are applied — even unchanged
+                // ones, since reloading the current page would append duplicates.
+                currentAniListPage = 1
+                viewModel.resetPage()
 
                 // Reload results with new filters
                 loadResults()
@@ -3135,8 +3133,12 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                     android.util.Log.d("BrowseFragment", "loadAniListResults: Using search bar spinner only")
                 }
 
-                val seasonYear = if (selectedYear == "All") null else selectedYear?.toIntOrNull()
+                val yearText = selectedYear.takeIf { it != "All" }
                 val season = AniListFilterUtils.convertSeasonToApi(selectedSeason)
+                // AniList's seasonYear requires a season argument — a year-only
+                // filter must go through startDate_like instead.
+                val seasonYear = if (season != null) yearText?.toIntOrNull() else null
+                val startDateLike = if (season == null) yearText else null
                 val format = AniListFilterUtils.convertFormatToApi(selectedFormat)
                 val sort = AniListFilterUtils.convertSortToApi(selectedSort)
 
@@ -3161,9 +3163,10 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                     format,
                     sort,
                     effectiveSearch,
-                    // AniList isAdult is exclusive: true = NSFW-only, false = SFW-only,
-                    // null = mixed. "Show NSFW" means include alongside, not only.
-                    if (selectedNsfw) null else false
+                    // AniList isAdult is exclusive: true = NSFW-only, false =
+                    // SFW-only, null = mixed. "Show NSFW" means include alongside.
+                    if (selectedNsfw) null else false,
+                    startDateLike
                 )
 
                 android.util.Log.d("API_ERROR_HANDLING", "API_ERROR_HANDLING: API call completed, response = $response")
