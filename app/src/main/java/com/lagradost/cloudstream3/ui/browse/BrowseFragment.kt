@@ -3147,7 +3147,7 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                 val effectiveTags = (selectedTags + (smartQuery?.tags ?: emptyList())).toList()
                 val effectiveSearch = smartQuery?.remainingSearch ?: searchQuery
 
-                android.util.Log.d("BrowseFragment", "loadAniListResults: Calling aniListApi.getMediaByGenre with page=$currentAniListPage, seasonYear=$seasonYear, season=$season, format=$format, sort=$sort, searchQuery=$effectiveSearch, isAdult=$selectedNsfw, excludedGenres=$excludedGenres, excludedTags=$excludedTags")
+                android.util.Log.d("BrowseFragment", "loadAniListResults: Calling aniListApi.getMediaByGenre with page=$currentAniListPage, seasonYear=$seasonYear, season=$season, format=$format, sort=$sort, searchQuery=$effectiveSearch, isAdult=${if (selectedNsfw) "mixed" else "sfw-only"}, excludedGenres=$excludedGenres, excludedTags=$excludedTags")
                 android.util.Log.d("API_ERROR_HANDLING", "API_ERROR_HANDLING: API call parameters - genres=$effectiveGenres, tags=$effectiveTags, excludedGenres=${excludedGenres.toList()}, excludedTags=${excludedTags.toList()}, page=$currentAniListPage")
 
                 val response: AniListApi.MediaByGenreResponse? = aniListApi.getMediaByGenre(
@@ -3161,7 +3161,9 @@ class BrowseFragment : BaseFragment<FragmentBrowseBinding>(
                     format,
                     sort,
                     effectiveSearch,
-                    selectedNsfw
+                    // AniList isAdult is exclusive: true = NSFW-only, false = SFW-only,
+                    // null = mixed. "Show NSFW" means include alongside, not only.
+                    if (selectedNsfw) null else false
                 )
 
                 android.util.Log.d("API_ERROR_HANDLING", "API_ERROR_HANDLING: API call completed, response = $response")
