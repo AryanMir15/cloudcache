@@ -88,6 +88,10 @@
     <string name="show_sub_key">show_sub_key</string>
     <string name="show_rating_key">show_rating_key</string>
     <string name="show_title_key">show_title_key</string>
+    <string name="nav_show_browse_key">nav_show_browse_key</string>
+    <string name="nav_show_schedule_key">nav_show_schedule_key</string>
+    <string name="home_show_continue_watching_key">home_show_continue_watching_key</string>
+    <string name="home_show_library_key">home_show_library_key</string>
     <string name="show_episode_text_key">show_episode_text_key</string>
     <string name="hide_player_control_names_key">hide_player_control_names_key</string>
     <string name="preview_seekbar_key">preview_seekbar_key</string>

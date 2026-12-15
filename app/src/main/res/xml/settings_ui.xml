@@ -21,6 +21,30 @@
             android:title="@string/app_layout" />
         <SwitchPreference
             android:defaultValue="true"
+            android:icon="@drawable/ic_baseline_filter_list_24"
+            android:key="@string/nav_show_browse_key"
+            android:summary="@string/show_browse_tab_des"
+            android:title="@string/show_browse_tab" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:icon="@drawable/ic_schedule_calendar"
+            android:key="@string/nav_show_schedule_key"
+            android:summary="@string/show_schedule_tab_des"
+            android:title="@string/show_schedule_tab" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:icon="@drawable/ic_baseline_playlist_play_24"
+            android:key="@string/home_show_continue_watching_key"
+            android:summary="@string/show_continue_watching_home_des"
+            android:title="@string/show_continue_watching_home" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:icon="@drawable/library_icon_selector"
+            android:key="@string/home_show_library_key"
+            android:summary="@string/show_library_home_des"
+            android:title="@string/show_library_home" />
+        <SwitchPreference
+            android:defaultValue="true"
             android:icon="@drawable/title_24px"
             android:key="@string/bottom_title_key"
             android:summary="@string/bottom_title_settings_des"

@@ -430,6 +430,14 @@
     <string name="pref_category_defaults">Defaults</string>
     <string name="pref_category_looks">Looks</string>
     <string name="pref_category_ui_features">Features</string>
+    <string name="show_browse_tab">Show Browse tab</string>
+    <string name="show_browse_tab_des">Show the Browse tab in the bottom navigation</string>
+    <string name="show_schedule_tab">Show Schedule tab</string>
+    <string name="show_schedule_tab_des">Show the Weekly Schedule tab in the bottom navigation</string>
+    <string name="show_continue_watching_home">Continue Watching row</string>
+    <string name="show_continue_watching_home_des">Show the Continue Watching catalogue on the Home tab</string>
+    <string name="show_library_home">Library row</string>
+    <string name="show_library_home_des">Show your library items as a catalogue on the Home tab</string>
     <string name="category_general">General</string>
     <string name="random_button_settings">Random Button</string>
     <string name="random_button_settings_desc">Show random button on Homepage and Library</string>

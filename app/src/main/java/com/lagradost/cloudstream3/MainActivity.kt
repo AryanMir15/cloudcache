@@ -493,8 +493,31 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         navHostFragment.navController.currentDestination?.let { updateNavBar(it) }
     }
 
-    private fun updateNavBar(destination: NavDestination) {
+    /** Settings sub-screens (everything under the Settings tab besides its root). */
+    private val settingsSubDestinations = setOf(
+        R.id.navigation_settings_ui,
+        R.id.navigation_settings_general,
+        R.id.navigation_settings_player,
+        R.id.navigation_settings_updates,
+        R.id.navigation_settings_account,
+        R.id.navigation_settings_providers,
+        R.id.navigation_settings_extensions,
+        R.id.navigation_settings_plugins,
+        R.id.navigation_test_providers,
+        R.id.navigation_subtitles,
+        R.id.navigation_chrome_subtitles,
+    )
+
+    /** Last settings sub-screen visited, so the Settings tab can restore it
+     *  instead of always dropping the user on the settings root. */
+    private var lastSettingsSubDestination: Int? = null
+
+    fun updateNavBar(destination: NavDestination) {
         this.hideKeyboard()
+
+        if (destination.id in settingsSubDestinations) {
+            lastSettingsSubDestination = destination.id
+        }
 
         // Fucks up anime info layout since that has its own layout
         binding?.castMiniControllerHolder?.isVisible =
@@ -601,6 +624,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     navRailView.menu.findItem(R.id.navigation_settings).isChecked = true
                     navView.menu.findItem(R.id.navigation_settings).isChecked = true
                 }
+            }
+
+            // User-configurable nav tabs (Settings -> Looks)
+            val navPrefs = PreferenceManager.getDefaultSharedPreferences(this@MainActivity)
+            val showBrowseTab =
+                navPrefs.getBoolean(getString(R.string.nav_show_browse_key), true)
+            val showScheduleTab =
+                navPrefs.getBoolean(getString(R.string.nav_show_schedule_key), true)
+            for (menu in listOf(navView.menu, navRailView.menu)) {
+                menu.findItem(R.id.navigation_browse)?.isVisible = showBrowseTab
+                menu.findItem(R.id.navigation_downloads)?.isVisible = showScheduleTab
             }
         }
     }
@@ -799,6 +833,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         if (navController.currentDestination?.id == destinationId) {
             android.util.Log.d("GENRE_FILTER_REDIRECT", "onNavDestinationSelected: already at destination, returning false")
             return false
+        }
+
+        // Settings tab: restore the last visited settings sub-screen instead of
+        // always landing on the settings root list.
+        if (destinationId == R.id.navigation_settings) {
+            val lastSub = lastSettingsSubDestination
+            if (lastSub != null && lastSub != navController.currentDestination?.id) {
+                try {
+                    if (navController.popBackStack(lastSub, false)) {
+                        return true
+                    }
+                } catch (e: Exception) {
+                    Log.e("NavigationError", "Failed to restore settings sub-screen: ${e.message}")
+                }
+            }
         }
 
         // Clear nextSearchQuery and saved state when navigating to home to prevent redirect

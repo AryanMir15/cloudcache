@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import androidx.core.content.edit
+import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceManager
 import androidx.preference.SeekBarPreference
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
@@ -136,6 +137,17 @@ class SettingsUI : BasePreferenceFragmentCompat() {
                 }
             )
             return@setOnPreferenceClickListener true
+        }
+
+        // Apply nav tab visibility changes immediately
+        for (keyRes in listOf(R.string.nav_show_browse_key, R.string.nav_show_schedule_key)) {
+            getPref(keyRes)?.setOnPreferenceChangeListener { _, _ ->
+                val mainActivity = activity as? MainActivity
+                findNavController().currentDestination?.let { dest ->
+                    mainActivity?.updateNavBar(dest)
+                }
+                true
+            }
         }
 
         getPref(R.string.app_theme_key)?.setOnPreferenceClickListener {

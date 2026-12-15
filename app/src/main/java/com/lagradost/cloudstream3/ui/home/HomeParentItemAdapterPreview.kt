@@ -17,6 +17,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import androidx.viewpager2.widget.ViewPager2
@@ -771,9 +772,14 @@ class HomeParentItemAdapterPreview(
             }
         }
 
+        private fun homeSectionEnabled(keyRes: Int): Boolean =
+            PreferenceManager.getDefaultSharedPreferences(itemView.context)
+                .getBoolean(itemView.context.getString(keyRes), true)
+
         private fun updateResume(resumeWatching: List<SearchResponse>) {
             android.util.Log.d("HomeParentItemAdapterPreview", "updateResume() called with ${resumeWatching.size} items, setting visibility to ${resumeWatching.isNotEmpty()}")
-            resumeHolder.isVisible = resumeWatching.isNotEmpty()
+            resumeHolder.isVisible = resumeWatching.isNotEmpty() &&
+                homeSectionEnabled(R.string.home_show_continue_watching_key)
             resumeAdapter.submitList(resumeWatching)
 
             if (
@@ -804,7 +810,8 @@ class HomeParentItemAdapterPreview(
         private fun updateBookmarks(data: Pair<Boolean, List<SearchResponse>>) {
             val (visible, list) = data
             android.util.Log.d("HomeParentItemAdapterPreview", "updateBookmarks() called with visible=$visible, size=${list.size}, setting visibility to $visible")
-            bookmarkHolder.isVisible = visible
+            bookmarkHolder.isVisible = visible &&
+                homeSectionEnabled(R.string.home_show_library_key)
             bookmarkAdapter.submitList(list)
 
             if (
