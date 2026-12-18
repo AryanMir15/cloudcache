@@ -29,10 +29,10 @@ class TheIntroDBSkip : SkipAPI() {
                 ?: return null
 
         val url = if (data.isMovie()) {
-            "$mainUrl/v2/media?$idSuffix"
+            "$mainUrl/v4/media?$idSuffix"
         } else {
             val season = episode.season ?: return null
-            "$mainUrl/v2/media?$idSuffix&season=$season&episode=${episode.episode}"
+            "$mainUrl/v4/media?$idSuffix&season=$season&episode=${episode.episode}"
         }
         val root = app.get(url).parsed<Root>()
         return arrayOf(
@@ -54,8 +54,6 @@ class TheIntroDBSkip : SkipAPI() {
     }
 
     data class Root(
-        @JsonProperty("tmdb_id")
-        val tmdbId: Long? = null,
         @JsonProperty("type")
         val type: String? = null,
         @JsonProperty("intro")
