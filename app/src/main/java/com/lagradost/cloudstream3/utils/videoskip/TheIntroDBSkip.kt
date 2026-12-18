@@ -2,8 +2,6 @@ package com.lagradost.cloudstream3.utils.videoskip
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.LoadResponse
-import com.lagradost.cloudstream3.LoadResponse.Companion.getImdbId
-import com.lagradost.cloudstream3.LoadResponse.Companion.getTMDbId
 import com.lagradost.cloudstream3.LoadResponse.Companion.isMovie
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
@@ -14,7 +12,7 @@ class TheIntroDBSkip : SkipAPI() {
     override val name = "TheIntroDB"
     override val supportedTypes = setOf(
         TvType.TvSeries, TvType.Cartoon, TvType.Anime, TvType.Movie,
-        TvType.AsianDrama
+        TvType.AsianDrama, TvType.OVA
     )
 
     val mainUrl = "https://api.theintrodb.org"
@@ -24,9 +22,10 @@ class TheIntroDBSkip : SkipAPI() {
         episode: ResultEpisode,
         episodeDurationMs: Long
     ): List<SkipStamp>? {
+        val ids = SkipAPI.resolveIds(data)
         val idSuffix =
-            data.getTMDbId()?.let { tmdbId -> "tmdb_id=$tmdbId" }
-                ?: data.getImdbId()?.let { imdbId -> "imdb_id=$imdbId" }
+            ids.tmdbId?.let { tmdbId -> "tmdb_id=$tmdbId" }
+                ?: ids.imdbId?.let { imdbId -> "imdb_id=$imdbId" }
                 ?: return null
 
         val url = if (data.isMovie()) {
@@ -41,30 +40,32 @@ class TheIntroDBSkip : SkipAPI() {
             root.credits to SkipType.Credits,
             root.recap to SkipType.Recap,
             root.preview to SkipType.Preview
-        ).map { (list, type) ->
-            list.map { stamp ->
-                SkipStamp(
-                    type,
-                    stamp.startMs ?: 0L,
-                    stamp.endMs ?: episodeDurationMs
-                )
+        ).flatMap { (list, type) ->
+            list.orEmpty().mapNotNull { stamp ->
+                // a null start would create a stamp from 0 -> end, skip those entirely
+                val start = stamp.startMs ?: return@mapNotNull null
+                // credits are open ended, everything else needs a real end
+                val end = stamp.endMs
+                    ?: if (type == SkipType.Credits) episodeDurationMs else return@mapNotNull null
+                if (end <= start) return@mapNotNull null
+                SkipStamp(type, start, end)
             }
-        }.flatten()
+        }
     }
 
     data class Root(
         @JsonProperty("tmdb_id")
-        val tmdbId: Long,
+        val tmdbId: Long? = null,
         @JsonProperty("type")
-        val type: String,
+        val type: String? = null,
         @JsonProperty("intro")
-        val intro: List<Stamp> = emptyList(),
+        val intro: List<Stamp>? = null,
         @JsonProperty("recap")
-        val recap: List<Stamp> = emptyList(),
+        val recap: List<Stamp>? = null,
         @JsonProperty("credits")
-        val credits: List<Stamp> = emptyList(),
+        val credits: List<Stamp>? = null,
         @JsonProperty("preview")
-        val preview: List<Stamp> = emptyList(),
+        val preview: List<Stamp>? = null,
     )
 
     data class Stamp(

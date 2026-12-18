@@ -3,7 +3,6 @@ package com.lagradost.cloudstream3.utils.videoskip
 import com.fasterxml.jackson.databind.annotation.JsonSerialize
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
-import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
@@ -21,7 +20,7 @@ class AniSkip : SkipAPI() {
     ): List<SkipStamp>? {
         if (data !is AnimeLoadResponse) return null // Filter actual anime
 
-        val malId = data.getMalId()?.toIntOrNull() ?: return null
+        val malId = SkipAPI.resolveIds(data).malId?.toIntOrNull() ?: return null
         val url =
             "https://api.aniskip.com/v2/skip-times/$malId/${episode.episode}?types[]=ed&types[]=mixed-ed&types[]=mixed-op&types[]=op&types[]=recap&episodeLength=${episodeDurationMs / 1000L}"
 

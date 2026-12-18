@@ -136,6 +136,19 @@ object FillerEpisodeCheck {
 
     val loadCache: HashMap<Int, HashSet<Int>?> = hashMapOf()
 
+    /** Find media by any known external id, without the name fallback */
+    @Synchronized
+    @Throws
+    @WorkerThread
+    fun findMedia(data: LoadResponse): CombinedMedia? {
+        val db = loadJson()
+        return db.mal[data.getMalId()?.toLongOrNull()]
+            ?: db.anilist[data.getAniListId()?.toLongOrNull()]
+            ?: db.kitsu[data.getKitsuId()?.toLongOrNull()]
+            ?: db.imdb[data.getImdbId()]
+            ?: db.tmdb[data.getTMDbId()?.toLongOrNull()]
+    }
+
     @Synchronized
     @Throws
     @WorkerThread
@@ -151,11 +164,7 @@ object FillerEpisodeCheck {
         val db = loadJson()
 
         val media =
-            db.mal[data.getMalId()?.toLongOrNull()]
-                ?: db.anilist[data.getAniListId()?.toLongOrNull()]
-                ?: db.kitsu[data.getKitsuId()?.toLongOrNull()]
-                ?: db.imdb[data.getImdbId()]
-                ?: db.tmdb[data.getTMDbId()?.toLongOrNull()]
+            findMedia(data)
                 ?: db.name[stripName(data.name)]
 
         return media?.show?.filler?.toHashSet().also { response ->

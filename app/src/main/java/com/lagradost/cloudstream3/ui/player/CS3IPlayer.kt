@@ -969,12 +969,18 @@ class CS3IPlayer : IPlayer {
 
     private fun getCurrentTimestamp(writePosition: Long? = null): VideoSkipStamp? {
         val position = writePosition ?: this@CS3IPlayer.getPosition() ?: return null
+        // Overlapping stamps can exist (e.g. aniskip "op" + "mixed-op"); pick the one
+        // that skips the furthest so we don't land back inside the skipped section.
+        var best: VideoSkipStamp? = null
         for (lastTimeStamp in lastTimeStamps) {
-            if (lastTimeStamp.timestamp.startMs <= position && (position + (toleranceBeforeUs / 1000L) + 1) < lastTimeStamp.timestamp.endMs) {
-                return lastTimeStamp
+            val stamp = lastTimeStamp.timestamp
+            if (stamp.startMs <= position && (position + (toleranceBeforeUs / 1000L) + 1) < stamp.endMs) {
+                if (best == null || stamp.endMs > best.timestamp.endMs) {
+                    best = lastTimeStamp
+                }
             }
         }
-        return null
+        return best
     }
 
     fun updatedTime(

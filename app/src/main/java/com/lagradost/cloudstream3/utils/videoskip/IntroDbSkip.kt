@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.utils.videoskip
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.LoadResponse
-import com.lagradost.cloudstream3.LoadResponse.Companion.getImdbId
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
@@ -10,7 +9,9 @@ import com.lagradost.cloudstream3.ui.result.ResultEpisode
 class IntroDbSkip : SkipAPI() {
     override val name = "IntroDb"
 
-    override val supportedTypes = setOf(TvType.TvSeries, TvType.AsianDrama)
+    override val supportedTypes = setOf(
+        TvType.TvSeries, TvType.AsianDrama, TvType.Cartoon
+    )
 
     override suspend fun stamps(
         data: LoadResponse,
@@ -18,7 +19,7 @@ class IntroDbSkip : SkipAPI() {
         episodeDurationMs: Long
     ): List<SkipStamp>? {
         val season = episode.season ?: return null
-        val imdbId = data.getImdbId() ?: return null
+        val imdbId = SkipAPI.resolveIds(data).imdbId ?: return null
 
         val url =
             "https://api.introdb.app/segments?imdb_id=$imdbId&season=$season&episode=${episode.episode}"
@@ -45,11 +46,19 @@ class IntroDbSkip : SkipAPI() {
             },
             response.outro?.let {
                 val start = it.startMs ?: return@let null
-                val end = it.endMs ?: return@let null
+                // outros are open ended, a missing end means "until the end of the episode"
                 SkipStamp(
                     type = SkipType.Ending,
                     startMs = start,
-                    endMs = end
+                    endMs = it.endMs ?: episodeDurationMs
+                )
+            },
+            response.postCredits?.let {
+                val start = it.startMs ?: return@let null
+                SkipStamp(
+                    type = SkipType.Credits,
+                    startMs = start,
+                    endMs = it.endMs ?: episodeDurationMs
                 )
             }
         )
@@ -63,6 +72,7 @@ class IntroDbSkip : SkipAPI() {
         val intro: Segment?,
         val recap: Segment?,
         val outro: Segment?,
+        @JsonProperty("post_credits") val postCredits: Segment?,
     )
 
     data class Segment(
