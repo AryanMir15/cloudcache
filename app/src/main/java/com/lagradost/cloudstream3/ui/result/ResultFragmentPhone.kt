@@ -2931,6 +2931,12 @@ open class ResultFragmentPhone : FullScreenPlayer() {
                         showTitleOptionsSheet()
                         true
                     }
+                    // When a logo exists the title is hidden and this badge takes its
+                    // place, so the title options must stay reachable from the logo too
+                    backgroundPosterWatermarkBadge.setOnLongClickListener {
+                        showTitleOptionsSheet()
+                        true
+                    }
                 }
             }
 
