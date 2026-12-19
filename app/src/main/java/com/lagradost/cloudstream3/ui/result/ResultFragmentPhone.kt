@@ -1166,6 +1166,7 @@ open class ResultFragmentPhone : FullScreenPlayer() {
         val act = activity ?: return
         val options = listOf(
             getString(R.string.linked_source_change),
+            getString(R.string.linked_source_toggle),
             getString(R.string.linked_source_remove),
         )
         act.showBottomDialogInstant(
@@ -1175,7 +1176,8 @@ open class ResultFragmentPhone : FullScreenPlayer() {
         ) { index ->
             when (index) {
                 0 -> startLinkSourceFlow()
-                1 -> {
+                1 -> showSourceTogglesSheet()
+                2 -> {
                     LinkedSourceManager.remove(linked.primaryApiName, linked.primaryUrl)
                     showToast(act, R.string.linked_source_removed)
                     refreshLinkedSourceChip()
