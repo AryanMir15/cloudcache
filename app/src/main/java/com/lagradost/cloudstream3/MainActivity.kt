@@ -1656,7 +1656,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
                         resultviewPreviewMetaType.setText(d.typeText)
                         resultviewPreviewMetaYear.setText(d.yearText)
-                        resultviewPreviewMetaDuration.setText(d.durationText)
+
                         resultviewPreviewMetaRating.setText(d.ratingText)
 
                         resultviewPreviewDescription.setTextHtml(d.plotText)

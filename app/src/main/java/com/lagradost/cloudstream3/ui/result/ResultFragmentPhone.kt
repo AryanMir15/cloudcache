@@ -2708,7 +2708,7 @@ open class ResultFragmentPhone : FullScreenPlayer() {
                         refreshLinkedSourceChip()
                         resultMetaType.setText(d.typeText)
                         resultMetaYear.setText(d.yearText)
-                        resultMetaDuration.setText(d.durationText)
+
                         resultMetaRating.setText(d.ratingText)
                         resultMetaStatus.setText(d.onGoingText)
                         resultMetaContentRating.setText(d.contentRatingText)

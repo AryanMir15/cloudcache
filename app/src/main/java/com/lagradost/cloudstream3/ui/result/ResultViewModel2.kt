@@ -46,7 +46,7 @@ import com.lagradost.cloudstream3.mvvm.safeApiCall
 import com.lagradost.cloudstream3.runAllAsync
 import com.lagradost.cloudstream3.sortUrls
 import com.lagradost.cloudstream3.syncproviders.AccountManager
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.secondsToReadable
+
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
 import com.lagradost.cloudstream3.ui.APIRepository
@@ -199,7 +199,7 @@ data class ResultData(
     val contentRatingText: UiText?,
     val vpnText: UiText?,
     val metaText: UiText?,
-    val durationText: UiText?,
+
     val onGoingText: UiText?,
     val noEpisodesFoundText: UiText?,
     val titleText: UiText,
@@ -292,7 +292,7 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
             }
         }
     }
-    val dur = duration
+
     return ResultData(
         syncData = syncData,
         plotHeaderText = txt(
@@ -357,9 +357,7 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
         ),
         metaText =
             if (repo.providerType == ProviderType.MetaProvider) txt(R.string.provider_info_meta) else null,
-        durationText = if (dur == null || dur <= 0) null else txt(
-            secondsToReadable(dur * 60, "0 mins")
-        ),
+
         onGoingText = if (this is EpisodeResponse) {
             txt(
                 when (showStatus) {

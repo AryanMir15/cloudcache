@@ -599,10 +599,7 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                             style="@style/ResultInfoText"
                             tools:text="Ongoing" />
 
-                        <TextView
-                            android:id="@+id/result_meta_duration"
-                            style="@style/ResultInfoText"
-                            tools:text="121min" />
+
                     </com.lagradost.cloudstream3.widget.FlowLayout>
 
 
@@ -974,10 +971,7 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                                     style="@style/ResultInfoText"
                                     tools:text="Ongoing" />
 
-                                <TextView
-                                    android:id="@+id/result_meta_duration"
-                                    style="@style/ResultInfoText"
-                                    tools:text="121min" />
+
                             </com.lagradost.cloudstream3.widget.FlowLayout>
 
                             <TextView

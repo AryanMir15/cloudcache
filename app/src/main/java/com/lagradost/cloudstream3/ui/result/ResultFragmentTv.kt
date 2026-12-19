@@ -886,7 +886,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         resultMetaSite.setText(d.apiName)
                         resultMetaType.setText(d.typeText)
                         resultMetaYear.setText(d.yearText)
-                        resultMetaDuration.setText(d.durationText)
+
                         resultMetaRating.setText(d.ratingText)
                         resultMetaStatus.setText(d.onGoingText)
                         resultMetaContentRating.setText(d.contentRatingText)
