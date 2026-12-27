@@ -187,14 +187,26 @@ object DownloadQueueManager {
 
     /** Cancels an active download or removes it from queue depending on where it is. */
     fun cancelDownload(id: Int) {
+        val context = CloudStreamApp.context
+        if (context != null) {
+            // User-initiated cancel uses the same deep cleanup as delete so the
+            // download, its partial file and all persisted state are removed.
+            VideoDownloadManager.cleanupDownload(context, id)
+        } else {
+            cancelForCleanup(id)
+        }
+    }
+
+    /** Raw cancel/queue removal used by [VideoDownloadManager.cleanupDownload]. */
+    internal fun cancelForCleanup(id: Int) {
         Log.d(TAG, "Cancelling download: $id")
+        remove(id)
 
         val currentInstance = downloadInstances.value.find { it.downloadQueueWrapper.id == id }
-
         if (currentInstance != null) {
             currentInstance.cancelDownload()
         } else {
-            removeFromQueue(id)
+            setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
         }
     }
 

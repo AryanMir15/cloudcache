@@ -19,6 +19,22 @@ object DownloadPreferences {
         SUB, DUB, ANY
     }
 
+    /** Audio variant declared by a link's name/metadata. */
+    enum class AudioLinkType {
+        DUB, SUB, MULTI, UNKNOWN
+    }
+
+    private val MULTI_AUDIO_REGEX =
+        Regex("""\b(multi|dual)[\s._-]*audio\b""", RegexOption.IGNORE_CASE)
+    private val MULTI_SUB_REGEX =
+        Regex("""\bmulti[\s._-]*sub(?:bed|s)?\b""", RegexOption.IGNORE_CASE)
+    private val SUB_DUB_COMBO_REGEX =
+        Regex("""\b(sub|dub)(?:\s*[/&+_-]\s*|\s+)(dub|sub)\b""", RegexOption.IGNORE_CASE)
+    private val DUB_WORD_REGEX =
+        Regex("""\b(dub|dubbed|dubs)\b""", RegexOption.IGNORE_CASE)
+    private val SUB_WORD_REGEX =
+        Regex("""\b(sub|subbed|subs)\b""", RegexOption.IGNORE_CASE)
+
     fun getPreferences(context: Context): DownloadPrefs {
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
         val qualityKey = settingsManager.getString(
@@ -62,14 +78,50 @@ object DownloadPreferences {
     }
 
     /**
-     * Determines if an ExtractorLink matches the preferred DubStatus.
-     * A link that names its audio ("dub"/"dubbed"/"sub"/"subbed") is
-     * authoritative for itself — the episode's dubStatus is the primary
-     * provider's view and can conflict with merged secondary links (e.g. the
-     * primary lists Dubbed while the user wants SUB, or a Sub+Dub pool where
-     * the episode status is None). Only links with no name signal fall back to
-     * the episode's dubStatus. Returns true if the preference is ANY or the
-     * link is genuinely unidentifiable.
+     * Classifies audio purely from a link name using whole-token matching.
+     * Multi/dual audio and sub/dub combos are MULTI; "multi sub" is SUB;
+     * dubbed/subbed variants are recognised as their respective type.
+     */
+    fun classifyAudioName(linkName: String): AudioLinkType {
+        if (MULTI_AUDIO_REGEX.containsMatchIn(linkName)) return AudioLinkType.MULTI
+        if (SUB_DUB_COMBO_REGEX.containsMatchIn(linkName)) return AudioLinkType.MULTI
+        if (MULTI_SUB_REGEX.containsMatchIn(linkName)) return AudioLinkType.SUB
+        val hasDub = DUB_WORD_REGEX.containsMatchIn(linkName)
+        val hasSub = SUB_WORD_REGEX.containsMatchIn(linkName)
+        return when {
+            hasDub && hasSub -> AudioLinkType.MULTI
+            hasDub -> AudioLinkType.DUB
+            hasSub -> AudioLinkType.SUB
+            else -> AudioLinkType.UNKNOWN
+        }
+    }
+
+    /**
+     * Resolves a link's audio type. A name that declares audio is authoritative
+     * for that link; otherwise the episode's dub status is used when known.
+     */
+    fun classifyAudio(
+        link: com.lagradost.cloudstream3.utils.ExtractorLink,
+        episodeDubStatus: DubStatus?
+    ): AudioLinkType {
+        val byName = classifyAudioName(link.name)
+        if (byName != AudioLinkType.UNKNOWN) return byName
+        return when (episodeDubStatus) {
+            DubStatus.Dubbed -> AudioLinkType.DUB
+            DubStatus.Subbed -> AudioLinkType.SUB
+            else -> AudioLinkType.UNKNOWN
+        }
+    }
+
+    private fun audioTiers(preferredAudio: AudioPref): List<AudioLinkType> =
+        when (preferredAudio) {
+            AudioPref.DUB -> listOf(AudioLinkType.DUB, AudioLinkType.MULTI, AudioLinkType.SUB)
+            AudioPref.SUB -> listOf(AudioLinkType.SUB, AudioLinkType.MULTI, AudioLinkType.DUB)
+            AudioPref.ANY -> emptyList()
+        }
+
+    /**
+     * Returns true if the link belongs to one of the preference's fallback tiers.
      */
     fun matchesAudioPreference(
         link: com.lagradost.cloudstream3.utils.ExtractorLink,
@@ -77,38 +129,17 @@ object DownloadPreferences {
         episodeDubStatus: DubStatus?
     ): Boolean {
         if (preferredAudio == AudioPref.ANY) return true
-
-        // Link-name signal first — per-link truth, especially for merged
-        // secondary sources that tag variants "(Sub)"/"(Dub)".
-        val linkName = link.name.lowercase()
-        val hasDubIndicator = linkName.contains("dub") || linkName.contains("dubbed")
-        val hasSubIndicator = linkName.contains("sub") || linkName.contains("subbed")
-        if (hasDubIndicator || hasSubIndicator) {
-            return when (preferredAudio) {
-                AudioPref.DUB -> hasDubIndicator
-                AudioPref.SUB -> hasSubIndicator
-                AudioPref.ANY -> true
-            }
-        }
-
-        // No name signal: fall back to the episode's known dub status
-        if (episodeDubStatus != null && episodeDubStatus != DubStatus.None) {
-            return when (preferredAudio) {
-                AudioPref.DUB -> episodeDubStatus == DubStatus.Dubbed
-                AudioPref.SUB -> episodeDubStatus == DubStatus.Subbed
-                AudioPref.ANY -> true
-            }
-        }
-
-        // Unknown — assume it matches (don't filter out unknown links)
-        return true
+        val type = classifyAudio(link, episodeDubStatus)
+        return audioTiers(preferredAudio).contains(type)
     }
 
     /**
      * Filters and sorts links based on user download preferences.
      * Preferred sources are tried first (in the user's source-priority order),
      * followed by every other link as fallback. Quality is a cap semantics.
-     * Audio is best-effort.
+     * Audio is tiered: exact preference, then multi-audio, then the opposite
+     * variant; no matching tier returns an empty list (callers treat that as
+     * failure/skip instead of downloading the wrong audio).
      */
     fun selectBestLinks(
         context: Context,
@@ -129,17 +160,28 @@ object DownloadPreferences {
         val preferredAudio = prefs.preferredAudio
         val preferredSources = prefs.preferredSources
 
-        // Step 1: Audio filtering — best-effort, never drops everything
+        // Step 1: Audio tier filtering — exact preferred variant first, then
+        // multi-audio, then the opposite variant. No tier matching means failure
+        // (empty result) instead of blindly downloading the wrong audio.
         val audioMatched = if (preferredAudio == AudioPref.ANY) {
             allLinks
         } else {
-            val matched = allLinks.filter {
-                matchesAudioPreference(it, preferredAudio, episodeDubStatus)
+            val classified = allLinks.map { it to classifyAudio(it, episodeDubStatus) }
+            val tierLinks = audioTiers(preferredAudio).firstNotNullOfOrNull { tier ->
+                classified.filter { it.second == tier }
+                    .map { it.first }
+                    .takeIf { it.isNotEmpty() }
+            } ?: run {
+                android.util.Log.w(
+                    TAG,
+                    "No links matched audio preference $preferredAudio (dubStatus=$episodeDubStatus)"
+                )
+                return emptyList()
             }
-            if (matched.isEmpty()) allLinks else matched
+            tierLinks
         }
 
-        // Step 2: Quality filtering — cap semantics
+        // Step 2: Quality filtering — cap semantics, within the chosen tier.
         val ordered = if (preferredQuality == null) {
             audioMatched.sortedByDescending { it.quality }
         } else {
@@ -169,15 +211,6 @@ object DownloadPreferences {
             return if (index < 0) Int.MAX_VALUE else index
         }
 
-        // Tie-break within the same source: audio-matching links first, so a
-        // DUB link listed above a SUB link in the provider pool can never win
-        // over the user's chosen audio when both are otherwise equal.
-        fun audioPriority(link: com.lagradost.cloudstream3.utils.ExtractorLink): Int {
-            return if (matchesAudioPreference(link, preferredAudio, episodeDubStatus)) 0 else 1
-        }
-
-        return ordered.sortedWith(
-            compareBy(::sourcePriority).thenBy(::audioPriority)
-        )
+        return ordered.sortedBy(::sourcePriority)
     }
 }

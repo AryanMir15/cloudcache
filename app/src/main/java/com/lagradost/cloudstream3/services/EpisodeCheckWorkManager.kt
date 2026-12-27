@@ -577,7 +577,7 @@ class EpisodeCheckWorkManager(val context: Context, workerParams: WorkerParamete
                 context,
                 linkData,
                 dubStatus
-            ).sortedByDescending { it.quality }
+            )
             
             if (preferredLinks.isEmpty()) {
                 android.util.Log.w("EpisodeCheck", "[AUTO_DOWNLOAD_SKIP] No links matched download preferences for episode $episodeNumber")

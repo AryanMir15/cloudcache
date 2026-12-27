@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.LinkedSourceManager
+import com.lagradost.cloudstream3.utils.downloader.DownloadPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -57,8 +58,7 @@ class RepoLinkGenerator(
          */
         private val linkedResponseCache = HashMap<String, Pair<LoadResponse, Long>>()
 
-        /** Don't re-tag a link whose name already declares its variant. */
-        private val DUB_SUB_WORD = Regex("""\b(dub|sub)\b""", RegexOption.IGNORE_CASE)
+        /** Don't re-tag a link whose name already declares its audio variant. */
 
         /**
          * Drops cached links/subtitles for every episode of a provider after a
@@ -392,7 +392,9 @@ class RepoLinkGenerator(
     @Suppress("DEPRECATION")
     private fun tagVariant(link: ExtractorLink, tag: String?): ExtractorLink {
         if (tag == null) return link
-        if (DUB_SUB_WORD.containsMatchIn(link.name)) return link
+        if (DownloadPreferences.classifyAudioName(link.name) != DownloadPreferences.AudioLinkType.UNKNOWN) {
+            return link
+        }
         return ExtractorLink(
             source = link.source,
             name = "${link.name} ($tag)",

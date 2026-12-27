@@ -50,6 +50,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
+import com.lagradost.cloudstream3.utils.EPISODE_PARENT_INDEX
 import com.lagradost.cloudstream3.utils.DataStore.getFolderName
 import com.lagradost.cloudstream3.utils.DataStore.getKey
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -644,6 +645,9 @@ object VideoDownloadManager {
         // this is used for copy with metadata on how much we have downloaded for setKey
         private var downloadFileInfoTemplate: DownloadedFileInfo? = null
     ) : Closeable {
+        /** Set when onDelete already removed the backing file: never resurrect KEY_DOWNLOAD_INFO. */
+        private var wasDeleted: Boolean = false
+
         fun setResumeLength(length: Long) {
             bytesDownloaded = length
             bytesWritten = length
@@ -740,10 +744,12 @@ object VideoDownloadManager {
 
         override fun close() {
             // as we may need to resume hls downloads, we save the current written index.
-            // Skipped when stopped: the delete path already removed the file and
-            // its keys — re-persisting fileInfo here resurrects a ghost entry.
-            if ((isHLS || totalBytes == null) &&
-                internalType != DownloadType.IsStopped
+            // Skipped on failure/stop/delete: the file is partial or already gone,
+            // so re-persisting fileInfo here would resurrect a ghost entry.
+            if (!wasDeleted &&
+                (isHLS || totalBytes == null) &&
+                internalType != DownloadType.IsStopped &&
+                internalType != DownloadType.IsFailed
             ) {
                 updateFileInfo()
             }
@@ -762,6 +768,7 @@ object VideoDownloadManager {
             }
 
         fun onDelete() {
+            wasDeleted = true
             bytesDownloaded = 0
             hlsWrittenProgress = 0
             hlsProgress = 0
@@ -1946,34 +1953,134 @@ object VideoDownloadManager {
         }
     }
 
-    private fun deleteFileAndUpdateSettings(context: Context, id: Int): Boolean {
-        val success = deleteFile(context, id)
-        if (success) {
-            context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
-            removeDownloadStatus(id, context)
-        }
-        return success
-    }
+    /** IDs currently being reset by cleanupDownload — guards delete ↔ cancel recursion. */
+    private val resettingDownloads: MutableSet<Int> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    private fun deleteFile(context: Context, id: Int): Boolean {
-        val info =
-            context.getKey<DownloadedFileInfo>(KEY_DOWNLOAD_INFO, id.toString()) ?: return false
-        val file = info.toFile(context)
-
-        val isFileDeleted = file?.delete() == true || file?.exists() == false
-
-        if (isFileDeleted) {
-            deleteMatchingSubtitles(context, info)
-            // Drop any queued/active instance — otherwise a pending queue item
-            // re-downloads the episode the user just deleted.
-            DownloadQueueManager.cancelDownload(id)
+    /**
+     * Deep cleanup/reset shared by delete, cancel, failure and failed-icon retry.
+     * Deletes the partial/final file and matching subtitles, removes persisted
+     * file info / resume keys / persisted status, stops any active/queued
+     * instance, clears the episode cache and emits reset events so the UI and
+     * queue return to a clean slate. Idempotent and safe to call recursively.
+     *
+     * @param cancelActive also cancel an active/queued download instance.
+     * @return true when no file remains on disk for this id.
+     */
+    fun cleanupDownload(
+        context: Context,
+        id: Int,
+        cancelActive: Boolean = true,
+    ): Boolean {
+        if (!resettingDownloads.add(id)) return false
+        try {
+            if (cancelActive) {
+                DownloadQueueManager.cancelForCleanup(id)
+            }
+            // Tell any active DownloadMetaData to stop its workers.
             downloadEvent.invoke(id to DownloadActionType.Stop)
+
+            // 1. Delete partial/final file + matching subtitles.
+            val info = try {
+                context.getKey<DownloadedFileInfo>(KEY_DOWNLOAD_INFO, id.toString())
+            } catch (e: Exception) {
+                logError(e)
+                null
+            }
+            var fileClean = true
+            if (info != null) {
+                val file = try {
+                    info.toFile(context)
+                } catch (e: Exception) {
+                    logError(e)
+                    null
+                }
+                fileClean = try {
+                    if (file == null) true
+                    else file.delete() == true || file.exists() != true
+                } catch (e: Exception) {
+                    logError(e)
+                    try {
+                        file?.exists() != true
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                safe { deleteMatchingSubtitles(context, info) }
+            }
+
+            // 2. Remove every persisted key/status for this download.
+            context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
+            context.removeKey(KEY_RESUME_PACKAGES, id.toString())
+            context.removeKey(KEY_RESUME_IN_QUEUE, id.toString())
+            context.removeKey("CONTENT_URI_$id")
+            removeDownloadStatus(id, context)
+            downloadStatus.remove(id)
+            _currentDownloads.update { downloads -> downloads - id }
+
+            // 3. Remove the cached episode (and header when no episodes remain)
+            // so result/download lists cannot resurrect a stale row.
+            removeCachedEpisode(context, id)
+
+            // 4. Remove any lingering notification for this download.
+            safe {
+                NotificationManagerCompat.from(context)
+                    .cancel(DOWNLOAD_NOTIFICATION_TAG, id)
+            }
+
+            // 5. Emit a clean-slate sequence last.
             downloadProgressEvent.invoke(Triple(id, 0, 0))
             downloadStatusEvent.invoke(id to DownloadType.IsStopped)
             downloadDeleteEvent.invoke(id)
+            DownloadQueueManager.forceRefreshQueue()
+            return fileClean
+        } finally {
+            resettingDownloads.remove(id)
         }
+    }
 
-        return isFileDeleted
+    private fun removeCachedEpisode(context: Context, id: Int) {
+        try {
+            val idStr = id.toString()
+            var parentId: Int? = null
+            context.getKeys(DOWNLOAD_EPISODE_CACHE).forEach { key ->
+                val matches = key == getFolderName(DOWNLOAD_EPISODE_CACHE, idStr) ||
+                    key.endsWith("/$idStr")
+                if (!matches) return@forEach
+                context.getKey<DownloadObjects.DownloadEpisodeCached>(key)?.let { cached ->
+                    parentId = cached.parentId
+                } ?: run {
+                    val prefix = "$DOWNLOAD_EPISODE_CACHE/"
+                    if (key.startsWith(prefix)) {
+                        key.removePrefix(prefix).substringBefore('/').toIntOrNull()?.let {
+                            parentId = it
+                        }
+                    }
+                }
+                context.removeKey(key)
+            }
+            parentId?.let { pid ->
+                val indexKey = "${EPISODE_PARENT_INDEX}_$pid"
+                val current = context.getKey<Set<String>>(indexKey)
+                if (current != null) {
+                    val updated = current - idStr
+                    if (updated.isEmpty()) context.removeKey(indexKey)
+                    else setKey(indexKey, updated)
+                }
+                val stillHasEpisodes = context.getKeys(DOWNLOAD_EPISODE_CACHE).any { key ->
+                    context.getKey<DownloadObjects.DownloadEpisodeCached>(key)?.parentId == pid
+                }
+                if (!stillHasEpisodes) {
+                    context.removeKey(DOWNLOAD_HEADER_CACHE, pid.toString())
+                }
+            }
+        } catch (e: Exception) {
+            logError(e)
+        }
+    }
+
+    private fun deleteFileAndUpdateSettings(context: Context, id: Int): Boolean {
+        return cleanupDownload(context, id)
     }
 
     fun getDownloadResumePackage(context: Context, id: Int): DownloadResumePackage? {
@@ -2044,24 +2151,22 @@ object VideoDownloadManager {
 
         // Run to cancel ongoing work, delete partial work and refresh queue
         private fun cleanup(status: DownloadType) {
-            removeKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString())
             val id = downloadQueueWrapper.id
+            Log.d(TAG, "Cleaning up download $id (status=$status)")
 
-            // Delete subtitles on cancel
-            safe {
-                val info = context.getKey<DownloadedFileInfo>(KEY_DOWNLOAD_INFO, id.toString())
-                if (info != null) {
-                    deleteMatchingSubtitles(context, info)
-                }
-            }
+            // Cancel link-loading / subtitle jobs; active metadata is stopped by
+            // the Stop event emitted from cleanupDownload.
+            subtitleDownloadJob?.cancel()
+            linkLoadingJob?.cancel()
+            subtitleDownloadJob = null
+            linkLoadingJob = null
+            removeKey(KEY_RESUME_IN_QUEUE, id.toString())
 
-            downloadStatusEvent.invoke(Pair(id, status))
-            downloadStatus[id] = status
-            // Removed downloadEvent.invoke(Pair(id, DownloadActionType.Stop)) to prevent cancellation loop
-            // The downloadStatusEvent is sufficient to update the UI and queue
+            // Shared deep cleanup: partial file, subtitles, keys, persisted
+            // status, caches and clean-slate UI/queue events.
+            cleanupDownload(context, id, cancelActive = false)
 
-            // Force refresh the queue when failed.
-            // May lead to some redundant calls, but ensures that the queue is always up to date.
+            // Force refresh the queue when failed/cancelled.
             DownloadQueueManager.forceRefreshQueue()
         }
 
@@ -2070,8 +2175,9 @@ object VideoDownloadManager {
                 val oldField = field
                 field = value
 
-                // Clean up cancelled work, but only once
-                if (value && !oldField) {
+                // Clean up cancelled work, but only once (the first terminal flag
+                // already ran the shared deep cleanup).
+                if (value && !oldField && !isFailed) {
                     cleanup(DownloadType.IsStopped)
                 }
             }
@@ -2084,8 +2190,9 @@ object VideoDownloadManager {
                 val oldField = field
                 field = value
 
-                // Clean up failed work, but only once
-                if (value && !oldField) {
+                // Clean up failed work, but only once (the first terminal flag
+                // already ran the shared deep cleanup).
+                if (value && !oldField && !isCancelled) {
                     cleanup(DownloadType.IsFailed)
                 }
             }
@@ -2239,13 +2346,18 @@ object VideoDownloadManager {
                             item.dubStatus
                         )
                     } catch (e: Exception) {
-                        Log.e(TAG, "selectBestLinks failed, falling back to all links", e)
-                        allLinks
+                        Log.e(TAG, "selectBestLinks failed", e)
+                        emptyList()
                     }
-                    downloadEpisodeWithLinks(
-                        if (preferredLinks.isEmpty()) allLinks else preferredLinks,
-                        item.subs
-                    )
+                    if (preferredLinks.isEmpty()) {
+                        Log.w(
+                            TAG,
+                            "No links matched download preferences for ${item.episode.id} (dubStatus=${item.dubStatus})"
+                        )
+                        isFailed = true
+                        return@ioSafe
+                    }
+                    downloadEpisodeWithLinks(preferredLinks, item.subs)
                 }
             }
         }
@@ -2496,7 +2608,9 @@ object VideoDownloadManager {
                 )
             }
 
-            // Use download preferences for link selection with fallback chain
+            // Use download preferences for link selection; empty means no tier
+            // matched the preferred audio, so fail/skip instead of downloading
+            // the wrong audio variant.
             val episodeDubStatus = downloadItem.dubStatus
             val preferredLinks = try {
                 DownloadPreferences.selectBestLinks(
@@ -2505,22 +2619,26 @@ object VideoDownloadManager {
                     episodeDubStatus
                 )
             } catch (e: Exception) {
-                Log.e(TAG, "selectBestLinks failed, falling back to all links", e)
-                currentLinks.toList().sortedByDescending { it.quality }
+                Log.e(TAG, "selectBestLinks failed", e)
+                emptyList()
             }
 
-            // Ensure we never pass an empty list — fall back to all links if filtering returned nothing
-            val sortedLinks = if (preferredLinks.isEmpty()) {
-                Log.w(TAG, "selectBestLinks returned empty, falling back to all ${currentLinks.size} links")
-                currentLinks.toList().sortedByDescending { it.quality }
-            } else {
-                preferredLinks.sortedByDescending { it.quality }
+            if (preferredLinks.isEmpty()) {
+                Log.w(
+                    TAG,
+                    "selectBestLinks returned no links for episode ${downloadItem.episode.id} (dubStatus=$episodeDubStatus)"
+                )
+                main {
+                    showToast(R.string.no_links_found_toast, Toast.LENGTH_SHORT)
+                }
+                isFailed = true
+                return
             }
 
-            Log.d(TAG, "downloadEpisodeWithoutLinks: Selected ${sortedLinks.size} links from ${currentLinks.size} total (dubStatus=$episodeDubStatus)")
+            Log.d(TAG, "downloadEpisodeWithoutLinks: Selected ${preferredLinks.size} links from ${currentLinks.size} total (dubStatus=$episodeDubStatus)")
 
             downloadEpisodeWithLinks(
-                sortedLinks,
+                preferredLinks,
                 sortSubs(currentSubs),
             )
         }

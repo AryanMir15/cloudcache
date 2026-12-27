@@ -175,10 +175,24 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
         this.progressText = textView
         this.setPersistentId(card.id)
         view.setOnClickListener {
+            val id = card.id
+            val status = currentMetaData.status ?: VideoDownloadManager.downloadStatus[id]
+            val isTerminalPartialStatus =
+                status == VideoDownloadManager.DownloadType.IsFailed ||
+                    status == VideoDownloadManager.DownloadType.IsStopped
+
+            if (isTerminalPartialStatus) {
+                // Failed/stopped icons reset to a clean slate (partial file,
+                // subtitles, cached episode, persisted keys/status) and start
+                // a fresh download instead of offering resume on a broken file.
+                VideoDownloadManager.cleanupDownload(context, id)
+                callback(DownloadClickEvent(DOWNLOAD_ACTION_DOWNLOAD, card))
+                return@setOnClickListener
+            }
+
             if (isZeroBytes) {
                 val localQueue = queue.value
                 val localInstances = downloadInstances.value
-                val id = card.id
 
                 // If the download is already in queue or active downloads, provide an option to cancel it
                 if (localQueue.any { q -> q.id == id } || localInstances.any { i -> i.downloadQueueWrapper.id == id }) {
@@ -191,7 +205,7 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
                     }
                 } else {
                     // Otherwise just start a download instantly
-                    removeKey(KEY_RESUME_PACKAGES, card.id.toString())
+                    removeKey(KEY_RESUME_PACKAGES, id.toString())
                     callback(DownloadClickEvent(DOWNLOAD_ACTION_DOWNLOAD, card))
                 }
             } else {
